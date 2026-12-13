@@ -34,6 +34,10 @@ export default defineConfig({
         // The MapLibre bundle is ~1 MB; the default 2 MB cap leaves little headroom.
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: "/index.html",
+        // Single-domain deployments route the API and media under these
+        // prefixes (docs/architecture.md); opening them in a tab must reach
+        // the server, not the cached app shell.
+        navigateFallbackDenylist: [/^\/api(\/|$)/, /^\/media(\/|$)/],
       },
     }),
   ],
