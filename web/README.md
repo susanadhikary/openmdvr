@@ -34,6 +34,14 @@ The `Dockerfile` builds the app and serves `dist/` with nginx (SPA fallback
 to `index.html`, defense-in-depth headers). `VITE_API_BASE_URL` is a build
 argument: it is baked into the bundle, so changing it requires a rebuild.
 
+The build also generates a service worker (`vite-plugin-pwa`) so the
+dashboard can be installed and opens offline. It caches only the app's own
+static files, never API, video or map data. For it to work in production,
+serve the dashboard over HTTPS, keep same-origin services under `/api` and
+`/media`, and don't let a proxy or CDN cache `/sw.js`, `/index.html` or
+`/manifest.webmanifest`. See the "Installable app (PWA)" notes in
+`infra/.env.example`.
+
 ### Environment variables
 
 | Variable | Purpose |
