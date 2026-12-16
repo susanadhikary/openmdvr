@@ -127,27 +127,47 @@ func (d *Dispatcher) HasActiveSession(imei string) bool {
 }
 
 func (d *Dispatcher) sendRawCommand(ctx context.Context, imei, text string, timeout time.Duration, includeServerFlagBit bool) (string, error) {
-	_, p, err := writeCommandAndRegisterPending(d.registry, imei, text, includeServerFlagBit, timeout)
+	sess, p, err := writeCommandAndRegisterPending(d.registry, imei, text, includeServerFlagBit, timeout)
 	if err != nil {
 		return "", err
 	}
 
-	select {
-	case reply := <-p.ch:
-		return reply, nil
-	case <-time.After(timeout):
-		// Deliberately do NOT clear sess.pending here -- the command WAS
-		// written to the socket and the device may still answer at any time
-		// (its own speed/fix guardrail, section 6.4, can delay the reply
-		// beyond what this caller is willing to wait). Keeping it pending
-		// until the real reply arrives (or maxAbandonedPendingAge) is what
-		// prevents a later attempt from mistaking that late reply for its
-		// own.
-		return "", fmt.Errorf("gt06: %w", commands.ErrCommandTimeout)
-	case <-ctx.Done():
-		return "", ctx.Err()
+	expired := time.NewTimer(timeout)
+	defer expired.Stop()
+	// Cellular NATs drop idle TCP silently: a command can go out on a dead
+	// socket moments before the device reconnects. Its reply can only arrive on
+	// the session it was written to, so once the device re-registers on another
+	// connection, stop waiting instead of burning the whole timeout.
+	reconnectCheck := time.NewTicker(reconnectPollInterval)
+	defer reconnectCheck.Stop()
+	for {
+		select {
+		case reply := <-p.ch:
+			return reply, nil
+		case <-expired.C:
+			// Deliberately do NOT clear sess.pending here -- the command WAS
+			// written to the socket and the device may still answer at any time
+			// (its own speed/fix guardrail, section 6.4, can delay the reply
+			// beyond what this caller is willing to wait). Keeping it pending
+			// until the real reply arrives (or maxAbandonedPendingAge) is what
+			// prevents a later attempt from mistaking that late reply for its
+			// own.
+			return "", fmt.Errorf("gt06: %w", commands.ErrCommandTimeout)
+		case <-reconnectCheck.C:
+			if cur, ok := d.registry.Get(imei); ok && cur != sess {
+				log.Printf("gt06: %s reconnected while %q waited for a reply on the old connection", imei, text)
+				return "", fmt.Errorf("gt06: %w", commands.ErrDeviceReconnected)
+			}
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
 	}
 }
+
+// reconnectPollInterval: how often a waiting command checks whether its device
+// re-registered on a new connection (see sendRawCommand). A var so tests can
+// shorten it.
+var reconnectPollInterval = 500 * time.Millisecond
 
 // writeCommandAndRegisterPending is the part SHARED by sendRawCommand (waits
 // for the reply, blocking the caller) and SendRawCommandFireAndForget (does

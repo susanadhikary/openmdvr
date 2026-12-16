@@ -136,3 +136,31 @@ func TestKeywords(t *testing.T) {
 		}
 	}
 }
+
+// A command written on a connection the device then replaces (silent NAT drop,
+// device reconnects) can never be answered there: SendCommand must notice the
+// new session and fail fast with ErrDeviceReconnected, which still counts as a
+// timeout for callers that do not resend.
+func TestDispatcher_SendCommand_DeviceReconnectsWhileWaiting(t *testing.T) {
+	old := reconnectPollInterval
+	reconnectPollInterval = 20 * time.Millisecond
+	t.Cleanup(func() { reconnectPollInterval = old })
+
+	d, sess, client := newTakeoverFixture(t)
+	go func() {
+		// The command reaches the old socket, which never answers; then the
+		// device shows up on a new connection.
+		buf := make([]byte, 256)
+		_, _ = client.Read(buf)
+		d.registry.Register(sess.IMEI, &connSession{IMEI: sess.IMEI, Authenticated: true})
+	}()
+
+	start := time.Now()
+	_, err := d.SendCommand(context.Background(), sess.IMEI, "request_video", 5*time.Second)
+	if !errors.Is(err, commands.ErrDeviceReconnected) || !errors.Is(err, commands.ErrCommandTimeout) {
+		t.Fatalf("err = %v, want ErrDeviceReconnected (wrapping ErrCommandTimeout)", err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("took %s, should stop waiting soon after the reconnect", time.Since(start))
+	}
+}

@@ -78,6 +78,13 @@ func (b *Bridge) sendRequestVideo(ctx context.Context, imei string, deadline tim
 			return "", commands.ErrCommandTimeout
 		}
 		reply, err := b.sender.SendCommand(ctx, imei, "request_video", timeout)
+		if errors.Is(err, commands.ErrDeviceReconnected) && time.Until(deadline) >= 2*time.Second {
+			// The command went out on a connection the device has since
+			// replaced, so it never got it; RTMP,ON is safe to send again on the
+			// new session right away.
+			log.Printf("gt06videobridge: %s reconnected before answering request_video, resending on the new connection", imei)
+			continue
+		}
 		if !errors.Is(err, commands.ErrCommandBusy) || time.Until(deadline) < 2*time.Second {
 			return reply, err
 		}

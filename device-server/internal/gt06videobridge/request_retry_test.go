@@ -70,3 +70,19 @@ func TestSendRequestVideo_GivesUpAtDeadline(t *testing.T) {
 		t.Fatalf("took %s, exceeded the budget", time.Since(start))
 	}
 }
+
+// The device reconnected before answering: request_video is resent at once on
+// the new connection instead of failing the whole live-view request.
+func TestSendRequestVideo_ResendsAfterReconnect(t *testing.T) {
+	s := &scriptedSender{errs: []error{commands.ErrDeviceReconnected, nil}}
+	b := newTestBridge("live")
+	b.sender = s
+	start := time.Now()
+	reply, err := b.sendRequestVideo(context.Background(), "490154203237518", time.Now().Add(10*time.Second))
+	if err != nil || reply != "RTMP:OK!" || s.calls != 2 {
+		t.Fatalf("reply=%q err=%v calls=%d, want success on the second send", reply, err, s.calls)
+	}
+	if time.Since(start) > 500*time.Millisecond {
+		t.Fatalf("took %s, the resend should be immediate", time.Since(start))
+	}
+}

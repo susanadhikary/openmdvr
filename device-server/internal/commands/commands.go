@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"time"
@@ -37,6 +38,11 @@ var (
 	ErrDeviceNotConnected = errors.New("device not connected")
 	ErrCommandBusy        = errors.New("the device already has a pending command")
 	ErrCommandTimeout     = errors.New("the device did not respond in time")
+	// ErrDeviceReconnected: the device opened a new connection while a command
+	// waited for its reply on the old one, so that reply can never arrive. It
+	// wraps ErrCommandTimeout so callers that do not care map it the same way;
+	// callers for which a resend is safe (live video) retry on the new session.
+	ErrDeviceReconnected = fmt.Errorf("the device reconnected before answering: %w", ErrCommandTimeout)
 )
 
 // commandTimeout is deliberately generous: a real GT06 may take a while to
